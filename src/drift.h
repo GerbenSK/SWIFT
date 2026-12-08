@@ -137,8 +137,8 @@ __attribute__((always_inline)) INLINE static void drift_gpart(
  */
 __attribute__((always_inline)) INLINE static void drift_part(
     struct part *restrict p, struct xpart *restrict xp, double dt_drift,
-    double dt_kick_hydro, double dt_kick_grav, double dt_therm,
-    integertime_t ti_old, integertime_t ti_current, const struct engine *e,
+    double dt_kick_hydro, double dt_kick_hydro_non_thermal, double dt_kick_grav, 
+    double dt_therm, integertime_t ti_old, integertime_t ti_current, const struct engine *e,
     struct replication_list *replication_list, const double cell_loc[3]) {
 
   const struct cosmology *cosmo = e->cosmology;
@@ -174,6 +174,10 @@ __attribute__((always_inline)) INLINE static void drift_part(
   p->v[0] += p->a_hydro[0] * dt_kick_hydro;
   p->v[1] += p->a_hydro[1] * dt_kick_hydro;
   p->v[2] += p->a_hydro[2] * dt_kick_hydro;
+
+  p->v[0] += p->a_hydro_non_thermal[0] * dt_kick_hydro_non_thermal;
+  p->v[1] += p->a_hydro_non_thermal[1] * dt_kick_hydro_non_thermal;
+  p->v[2] += p->a_hydro_non_thermal[2] * dt_kick_hydro_non_thermal;
 
   /* Predict velocities (for gravity terms) */
   if (p->gpart != NULL) {

@@ -80,6 +80,29 @@ __attribute__((always_inline)) INLINE static double kick_get_hydro_kick_dt(
 }
 
 /**
+ * @brief Compute the time-step length for a hydro kick.
+ *
+ * @param ti_beg Start of the time-step (on the integer time-line).
+ * @param ti_end End of the time-step (on the integer time-line).
+ * @param time_base Minimal time-step size on the time-line.
+ * @param with_cosmology Are we running with cosmology integration?
+ * @param cosmo The #cosmology object.
+ *
+ * @return The time-step size for the hydro kick (internal units).
+ */
+__attribute__((always_inline)) INLINE static double kick_get_hydro_kick_dt_non_thermal(
+    const integertime_t ti_beg, const integertime_t ti_end,
+    const double time_base, const int with_cosmology,
+    const struct cosmology *cosmo) {
+
+  if (with_cosmology) {
+    return cosmology_get_hydro_kick_factor_non_thermal(cosmo, ti_beg, ti_end);
+  } else {
+    return (ti_end - ti_beg) * time_base;
+  }
+}
+
+/**
  * @brief Compute the time-step length for a thermal kick.
  *
  * @param ti_beg Start of the time-step (on the integer time-line).
@@ -214,10 +237,10 @@ __attribute__((always_inline)) INLINE static void kick_gpart(
  */
 __attribute__((always_inline)) INLINE static void kick_part(
     struct part *restrict p, struct xpart *restrict xp,
-    const double dt_kick_hydro, const double dt_kick_grav,
-    const double dt_kick_mesh_grav, const double dt_kick_therm,
-    const double dt_kick_corr, const struct cosmology *cosmo,
-    const struct hydro_props *hydro_props,
+    const double dt_kick_hydro, const double dt_kick_hydro_non_thermal, 
+    const double dt_kick_grav, const double dt_kick_mesh_grav, 
+    const double dt_kick_therm, const double dt_kick_corr, 
+    const struct cosmology *cosmo, const struct hydro_props *hydro_props,
     const struct entropy_floor_properties *floor_props,
     const struct chemistry_global_data *chem_data, const integertime_t ti_start,
     const integertime_t ti_end, const integertime_t ti_start_mesh,
@@ -246,6 +269,11 @@ __attribute__((always_inline)) INLINE static void kick_part(
   xp->v_full[0] += p->a_hydro[0] * dt_kick_hydro;
   xp->v_full[1] += p->a_hydro[1] * dt_kick_hydro;
   xp->v_full[2] += p->a_hydro[2] * dt_kick_hydro;
+
+  /* Kick particles in momentum space (hydro non-thermal acc.) */
+  xp->v_full[0] += p->a_hydro_non_thermal[0] * dt_kick_hydro_non_thermal;
+  xp->v_full[1] += p->a_hydro_non_thermal[1] * dt_kick_hydro_non_thermal;
+  xp->v_full[2] += p->a_hydro_non_thermal[2] * dt_kick_hydro_non_thermal;
 
   /* Kick particles in momentum space (grav acc.) */
   if (p->gpart != NULL) {

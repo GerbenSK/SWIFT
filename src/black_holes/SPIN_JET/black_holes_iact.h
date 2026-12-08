@@ -934,13 +934,15 @@ runner_iact_nonsym_bh_gas_feedback(
        * (num_of_energy_inj_received_by_gas) to which the particle was found to
        * be closest. */
       const double u_init = hydro_get_physical_internal_energy(pj, xpj, cosmo);
+      const double u_init_non_thermal = hydro_get_physical_non_thermal_internal_energy(pj, xpj, cosmo);
       const float delta_u = bi->to_distribute.AGN_delta_u *
                             (float)num_of_energy_inj_received_by_gas;
       const double u_new = u_init + delta_u;
 
       hydro_set_physical_internal_energy(pj, xpj, cosmo, u_new);
       hydro_set_drifted_physical_internal_energy(pj, cosmo, /*pfloor=*/NULL,
-                                                 u_new);
+                                                 u_new,
+                                                 u_init_non_thermal);
 
       /* Impose maximal viscosity */
       hydro_diffusive_feedback_reset(pj);
@@ -1005,7 +1007,23 @@ runner_iact_nonsym_bh_gas_feedback(
 
       /* Get the kinetic energy per unit mass */
       const float delta_u_jet = bi->to_distribute.AGN_delta_u_jet *
-                                (float)num_of_jet_inj_received_by_gas;
+                                (float)num_of_jet_inj_received_by_gas *
+                                (1.f - bh_props->non_thermal_fraction);
+      
+      /* NOTE (Gerben): Take a fraction of the feedback energy
+       * and insert it non-thermally */
+      const float delta_u_non_thermal = bi->to_distribute.AGN_delta_u_jet *
+                                        (float)num_of_jet_inj_received_by_gas *
+                                        bh_props->non_thermal_fraction;
+
+      const double u_init = hydro_get_physical_internal_energy(pj, xpj, cosmo);
+      const double u_init_non_thermal = hydro_get_physical_non_thermal_internal_energy(pj, xpj, cosmo);
+      const double u_new_non_thermal = u_init_non_thermal + delta_u_non_thermal;
+
+      hydro_set_physical_non_thermal_internal_energy(pj, xpj, cosmo, u_new_non_thermal);
+      hydro_set_drifted_physical_internal_energy(pj, cosmo, /*pfloor=*/NULL,
+                                                 u_init,
+                                                 u_new_non_thermal);
 
       /* Get the (physical) kick velocity, and convert to code units */
       const float vel_kick = sqrtf(2. * delta_u_jet) * cosmo->a;

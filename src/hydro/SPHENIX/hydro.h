@@ -40,6 +40,7 @@
 #include "kernel_hydro.h"
 #include "minmax.h"
 #include "pressure_floor.h"
+#include "hydro_part.h"
 
 #include <float.h>
 
@@ -61,6 +62,8 @@ hydro_get_comoving_internal_energy(const struct part *restrict p,
   return xp->u_full;
 }
 
+// NEEDED IN: "feedback/EAGLE_thermal/feedback_iact.h:334 & :409" --> TODO (Gerben) 23/09: Likely only for SNe. Do we want to change this implementation too, or only the AGN feedback?
+// 02/10: Meeting with Rob --> We will start with AGN feedback, and then see if we want to change the SNe feedback too. For now, we will leave it as is.
 /**
  * @brief Returns the physical internal energy of a particle at the last
  * time the particle was kicked.
@@ -83,6 +86,27 @@ hydro_get_physical_internal_energy(const struct part *restrict p,
 }
 
 /**
+ * @brief Returns the physical non-thermal internal energy of a particle at the last
+ * time the particle was kicked.
+ *
+ * For implementations where the main thermodynamic variable
+ * is not internal energy, this function computes the internal
+ * energy from the thermodynamic variable and converts it to
+ * physical coordinates.
+ *
+ * @param p The particle of interest.
+ * @param xp The extended data of the particle of interest.
+ * @param cosmo The cosmological model.
+ */
+__attribute__((always_inline)) INLINE static float
+hydro_get_physical_non_thermal_internal_energy(const struct part *restrict p,
+                                   const struct xpart *restrict xp,
+                                   const struct cosmology *cosmo) {
+
+  return xp->u_full_non_thermal * cosmo->a_factor_non_thermal_internal_energy;
+}
+
+/**
  * @brief Returns the comoving internal energy of a particle drifted to the
  * current time.
  *
@@ -92,6 +116,18 @@ __attribute__((always_inline)) INLINE static float
 hydro_get_drifted_comoving_internal_energy(const struct part *restrict p) {
 
   return p->u;
+}
+
+/**
+ * @brief Returns the comoving non-thermal internal energy of a particle drifted to the
+ * current time.
+ *
+ * @param p The particle of interest
+ */
+__attribute__((always_inline)) INLINE static float
+hydro_get_drifted_comoving_non_thermal_internal_energy(const struct part *restrict p) {
+
+  return p->u_non_thermal;
 }
 
 /**
@@ -109,6 +145,20 @@ hydro_get_drifted_physical_internal_energy(const struct part *restrict p,
 }
 
 /**
+ * @brief Returns the physical non-thermal internal energy of a particle drifted to the
+ * current time.
+ *
+ * @param p The particle of interest.
+ * @param cosmo The cosmological model.
+ */
+__attribute__((always_inline)) INLINE static float
+hydro_get_drifted_physical_non_thermal_internal_energy(const struct part *restrict p,
+                                                       const struct cosmology *cosmo) {
+
+  return p->u_non_thermal * cosmo->a_factor_non_thermal_internal_energy;
+}
+
+/**
  * @brief Returns the comoving pressure of a particle
  *
  * Computes the pressure based on the particle's properties.
@@ -122,7 +172,20 @@ __attribute__((always_inline)) INLINE static float hydro_get_comoving_pressure(
 }
 
 /**
- * @brief Returns the physical pressure of a particle
+ * @brief Returns the comoving non-thermal pressure of a particle
+ *
+ * Computes the pressure based on the particle's properties.
+ *
+ * @param p The particle of interest
+ */
+__attribute__((always_inline)) INLINE static float hydro_get_comoving_non_thermal_pressure(
+    const struct part *restrict p) {
+
+  return gas_non_thermal_pressure_from_internal_energy(p->rho, p->u_non_thermal);
+}
+
+/**
+ * @brief Returns the physical thermal pressure of a particle
  *
  * Computes the pressure based on the particle's properties and
  * convert it to physical coordinates.
@@ -134,6 +197,21 @@ __attribute__((always_inline)) INLINE static float hydro_get_physical_pressure(
     const struct part *restrict p, const struct cosmology *cosmo) {
 
   return cosmo->a_factor_pressure * hydro_get_comoving_pressure(p);
+}
+
+/**
+ * @brief Returns the physical non-thermal pressure of a particle
+ *
+ * Computes the pressure based on the particle's properties and
+ * convert it to physical coordinates.
+ *
+ * @param p The particle of interest
+ * @param cosmo The cosmological model.
+ */
+__attribute__((always_inline)) INLINE static float hydro_get_physical_non_thermal_pressure(
+    const struct part *restrict p, const struct cosmology *cosmo) {
+
+  return cosmo->a_factor_non_thermal_pressure * hydro_get_comoving_non_thermal_pressure(p);
 }
 
 /**
@@ -201,6 +279,22 @@ hydro_get_drifted_physical_entropy(const struct part *restrict p,
   /* Note: no cosmological conversion required here with our choice of
    * coordinates. */
   return gas_entropy_from_internal_energy(p->rho, p->u);
+}
+
+/**
+ * @brief Returns the physical entropy of a particle drifted to the
+ * current time.
+ *
+ * @param p The particle of interest.
+ * @param cosmo The cosmological model.
+ */
+__attribute__((always_inline)) INLINE static float
+hydro_get_drifted_physical_non_thermal_entropy(const struct part *restrict p,
+                                   const struct cosmology *cosmo) {
+
+  /* Note: no cosmological conversion required here with our choice of
+   * coordinates. */
+  return gas_entropy_from_non_thermal_internal_energy(p->rho, p->u_non_thermal);
 }
 
 /**
@@ -349,6 +443,9 @@ __attribute__((always_inline)) INLINE static void hydro_set_physical_entropy(
   xp->u_full = gas_internal_energy_from_entropy(p->rho, comoving_entropy);
 }
 
+// NEEDED IN: "feedback/EAGLE_thermal/feedback_iact.h:383 & :415" and cooling
+// TODO (Gerben) 23/09: Do we add this non-thermal energy to the SNe feedback?
+// 02/10: Meeting with Rob --> We will start with AGN feedback, and then see if we want to change the SNe feedback too. For now, we will leave it as is.
 /**
  * @brief Sets the physical internal energy of a particle
  *
@@ -363,6 +460,38 @@ hydro_set_physical_internal_energy(struct part *p, struct xpart *xp,
                                    const float u) {
 
   xp->u_full = u / cosmo->a_factor_internal_energy;
+}
+
+/**
+ * @brief Sets the physical internal energy of a particle
+ *
+ * @param p The particle of interest.
+ * @param xp The extended particle data.
+ * @param cosmo Cosmology data structure
+ * @param u The physical internal energy
+ */
+__attribute__((always_inline)) INLINE static void
+hydro_set_physical_non_thermal_internal_energy(struct part *p, struct xpart *xp,
+                                   const struct cosmology *cosmo,
+                                   const float u_non_thermal) {
+
+  xp->u_full_non_thermal = u_non_thermal / cosmo->a_factor_non_thermal_internal_energy;
+}
+
+/**
+ * @brief Sets the physical internal energy of a particle
+ *
+ * @param p The particle of interest.
+ * @param xp The extended particle data.
+ * @param cosmo Cosmology data structure
+ * @param u The physical internal energy
+ */
+__attribute__((always_inline)) INLINE static void
+hydro_set_drifted_inactive_non_thermal_internal_energy(struct part *p,
+                                   const struct cosmology *cosmo,
+                                   const float u_non_thermal_inactive) {
+
+  p->u_non_thermal_inactive = u_non_thermal_inactive / cosmo->a_factor_non_thermal_internal_energy;
 }
 
 __attribute__((always_inline)) INLINE static void
@@ -382,17 +511,19 @@ hydro_set_physical_internal_energy_TESTING_SPH_RT(struct part *p,
  * @param cosmo Cosmology data structure
  * @param pressure_floor The #pressure_floor_props used.
  * @param u The physical internal energy
+ * @param u_non_thermal The physical non-thermal internal energy
  */
 __attribute__((always_inline)) INLINE static void
 hydro_set_drifted_physical_internal_energy(
     struct part *p, const struct cosmology *cosmo,
-    const struct pressure_floor_props *pressure_floor, const float u) {
+    const struct pressure_floor_props *pressure_floor, const float u, const float u_non_thermal) {
 
   /* There is no need to use the floor here as this function is called in the
    * feedback, so the new value of the internal energy should be strictly
    * higher than the old value. */
 
   p->u = u / cosmo->a_factor_internal_energy;
+  p->u_non_thermal = u_non_thermal / cosmo->a_factor_non_thermal_internal_energy;
 
   /* Now recompute the extra quantities */
 
@@ -408,6 +539,15 @@ hydro_set_drifted_physical_internal_energy(
   p->force.pressure = pressure_including_floor;
 
   p->viscosity.v_sig = max(p->viscosity.v_sig, 2.f * soundspeed);
+
+  /* Do the same for the non-thermal case. */
+  const float pressure_non_thermal = gas_non_thermal_pressure_from_internal_energy(p->rho, p->u_non_thermal);
+  const float soundspeed_non_thermal =
+      gas_soundspeed_from_pressure_non_thermal(p->rho, pressure_non_thermal);
+  
+  p->force.soundspeed_non_thermal = soundspeed_non_thermal;
+  p->force.pressure_non_thermal = pressure_non_thermal;
+  p->viscosity.v_sig_non_thermal = max(p->viscosity.v_sig_non_thermal, 2.f * soundspeed_non_thermal);
 }
 
 /**
@@ -429,6 +569,9 @@ hydro_set_v_sig_based_on_velocity_kick(struct part *p,
 
   /* Sound speed */
   const float soundspeed = hydro_get_comoving_soundspeed(p);
+
+  /* TODO (Gerben) 28/10: Do we want to do the same for the non-thermal soundspeed? 
+   * I think not, right? That would be double the kick */
 
   /* Update the signal velocity */
   p->viscosity.v_sig =
@@ -476,12 +619,17 @@ __attribute__((always_inline)) INLINE static float hydro_compute_timestep(
     const struct part *restrict p, const struct xpart *restrict xp,
     const struct hydro_props *restrict hydro_properties,
     const struct cosmology *restrict cosmo) {
+  /* TODO (Gerben) 28/10: Take the maximum of the physical thermal vs. non-thermal signal velocity
+   * or do we add the squares together and get one total physical signal velocity? */
 
   const float CFL_condition = hydro_properties->CFL_condition;
 
+  const float v_sig_physical = max(cosmo->a_factor_sound_speed * p->viscosity.v_sig,
+                                   cosmo->a_factor_sound_speed_non_thermal * p->viscosity.v_sig_non_thermal);
+
   /* CFL condition */
   const float dt_cfl = 2.f * kernel_gamma * CFL_condition * cosmo->a * p->h /
-                       (cosmo->a_factor_sound_speed * p->viscosity.v_sig);
+                       v_sig_physical;
 
   return dt_cfl;
 }
@@ -509,6 +657,28 @@ __attribute__((always_inline)) INLINE static float hydro_signal_velocity(
 }
 
 /**
+ * @brief Compute the non-thermal signal velocity between two gas particles
+ *
+ * This is eq. (103) of Price D., JCoPh, 2012, Vol. 231, Issue 3.
+ *
+ * @param dx Comoving vector separating both particles (pi - pj).
+ * @brief pi The first #part.
+ * @brief pj The second #part.
+ * @brief mu_ij The velocity on the axis linking the particles, or zero if the
+ * particles are moving away from each other,
+ * @brief beta The non-linear viscosity constant.
+ */
+__attribute__((always_inline)) INLINE static float hydro_signal_velocity_non_thermal(
+    const float dx[3], const struct part *restrict pi,
+    const struct part *restrict pj, const float mu_ij_non_thermal, const float beta) {
+
+  const float ci_non_thermal = pi->force.soundspeed_non_thermal;
+  const float cj_non_thermal = pj->force.soundspeed_non_thermal;
+
+  return ci_non_thermal + cj_non_thermal - beta * mu_ij_non_thermal;
+}
+
+/**
  * @brief returns the signal velocity
  *
  * @brief p  the particle
@@ -516,7 +686,7 @@ __attribute__((always_inline)) INLINE static float hydro_signal_velocity(
 __attribute__((always_inline)) INLINE static float hydro_get_signal_velocity(
     const struct part *restrict p) {
 
-  return p->viscosity.v_sig;
+  return p->viscosity.v_sig; /* Only declared and not used any further, so save to ignore this function */
 }
 
 /**
@@ -646,6 +816,10 @@ __attribute__((always_inline)) INLINE static void hydro_end_density(
   /* Finish matrix and volume computations for FVPM Radiative Transfer */
   fvpm_compute_volume_and_matrix(p, h_inv_dim);
 
+  /* Check if we have jet particle that has slowed down compared to its environment.
+   * Then activate the non-thermal energy component */
+  
+
 #ifdef SWIFT_HYDRO_DENSITY_CHECKS
   p->n_density += kernel_root;
   p->n_density *= h_inv_dim;
@@ -689,6 +863,9 @@ __attribute__((always_inline)) INLINE static void hydro_prepare_gradient(
       pressure_floor_get_comoving_pressure(p, pressure_floor, pressure, cosmo);
   const float soundspeed =
       gas_soundspeed_from_pressure(p->rho, pressure_including_floor);
+  /* NOTE (Gerben): Here, we only want the thermal soundspeed, as non-thermal energy 
+   * is not partaking in the viscosity calculations, so should not be added when 
+   * computing the Balsara switch. */
 
   /* Compute the Balsara switch */
   const float balsara =
@@ -731,6 +908,13 @@ __attribute__((always_inline)) INLINE static void hydro_prepare_gradient(
   p->force.pressure = pressure_including_floor;
   p->force.soundspeed = soundspeed;
   p->force.balsara = balsara;
+
+  /* Prepare gradient quantities for non-thermal energy contributions */
+  const float pressure_non_thermal = gas_non_thermal_pressure_from_internal_energy(p->rho, p->u_non_thermal);
+  const float soundspeed_non_thermal =
+      gas_soundspeed_from_pressure_non_thermal(p->rho, pressure_non_thermal);
+  p->force.pressure_non_thermal = pressure_non_thermal;
+  p->force.soundspeed_non_thermal = soundspeed_non_thermal;  
 }
 
 /**
@@ -746,6 +930,7 @@ __attribute__((always_inline)) INLINE static void hydro_reset_gradient(
     struct part *restrict p) {
 
   p->viscosity.v_sig = 2.f * p->force.soundspeed;
+  p->viscosity.v_sig_non_thermal = 2.f * p->force.soundspeed_non_thermal;
   p->force.alpha_visc_max_ngb = p->viscosity.alpha;
 }
 
@@ -805,6 +990,7 @@ __attribute__((always_inline)) INLINE static void hydro_part_has_no_neighbours(
   /* Re-set problematic values */
   p->rho = p->mass * kernel_root * h_inv_dim;
   p->viscosity.v_sig = 0.f;
+  p->viscosity.v_sig_non_thermal = 0.f;
   p->density.wcount = kernel_root * h_inv_dim;
   p->density.rho_dh = 0.f;
   p->density.wcount_dh = 0.f;
@@ -855,7 +1041,9 @@ __attribute__((always_inline)) INLINE static void hydro_prepare_force(
   const float soundspeed_physical =
       gas_soundspeed_from_pressure(p->rho, pressure_including_floor) *
       cosmo->a_factor_sound_speed;
-
+  /* NOTE (Gerben): Non-thermal energy does not contribute to artificial viscosity,
+   * so the soundspeed should only include thermal pressure. */
+    
   const float sound_crossing_time_inverse =
       soundspeed_physical * kernel_support_physical_inv;
 
@@ -966,8 +1154,14 @@ __attribute__((always_inline)) INLINE static void hydro_reset_acceleration(
   p->a_hydro[1] = 0.0f;
   p->a_hydro[2] = 0.0f;
 
+  /* Reset the non-thermal acceleration. */
+  p->a_hydro_non_thermal[0] = 0.0f;
+  p->a_hydro_non_thermal[1] = 0.0f;
+  p->a_hydro_non_thermal[2] = 0.0f;
+
   /* Reset the time derivatives. */
   p->u_dt = 0.0f;
+  p->u_dt_non_thermal = 0.0f; // Reset the time derivative of the non-thermal internal energy as well.
   p->force.h_dt = 0.0f;
 }
 
@@ -992,6 +1186,7 @@ __attribute__((always_inline)) INLINE static void hydro_reset_predicted_values(
 
   /* Re-set the entropy */
   p->u = xp->u_full;
+  p->u_non_thermal = xp->u_full_non_thermal;
 
   /* Compute the sound speed */
   const float pressure = gas_pressure_from_internal_energy(p->rho, p->u);
@@ -1005,6 +1200,14 @@ __attribute__((always_inline)) INLINE static void hydro_reset_predicted_values(
 
   /* Update the signal velocity, if we need to. */
   p->viscosity.v_sig = max(p->viscosity.v_sig, 2.f * soundspeed);
+
+  const float pressure_non_thermal = gas_non_thermal_pressure_from_internal_energy(p->rho, p->u_non_thermal);
+  const float soundspeed_non_thermal =
+      gas_soundspeed_from_pressure_non_thermal(p->rho, pressure_non_thermal);
+  
+  p->force.pressure_non_thermal = pressure_non_thermal;
+  p->force.soundspeed_non_thermal = soundspeed_non_thermal;
+  p->viscosity.v_sig_non_thermal = max(p->viscosity.v_sig_non_thermal, 2.f * soundspeed_non_thermal);
 }
 
 /**
@@ -1035,6 +1238,9 @@ __attribute__((always_inline)) INLINE static void hydro_predict_extra(
 
   /* Predict the internal energy */
   p->u += p->u_dt * dt_therm;
+  p->u_non_thermal += p->u_dt_non_thermal * dt_therm;
+  /* NOTE (Gerben): dt_therm is independent of gamma, so we can use 
+   * the same timestep for the evolution of both internal energies. */
 
   const float h_inv = 1.f / p->h;
 
@@ -1064,9 +1270,12 @@ __attribute__((always_inline)) INLINE static void hydro_predict_extra(
   /* Check against absolute minimum */
   const float min_u =
       hydro_props->minimal_internal_energy / cosmo->a_factor_internal_energy;
+  const float min_u_non_thermal =
+      hydro_props->minimal_non_thermal_internal_energy / cosmo->a_factor_non_thermal_internal_energy; 
 
   p->u = max(p->u, floor_u);
   p->u = max(p->u, min_u);
+  p->u_non_thermal = max(p->u_non_thermal, min_u_non_thermal);
 
   /* Compute the new sound speed */
   const float pressure = gas_pressure_from_internal_energy(p->rho, p->u);
@@ -1080,6 +1289,14 @@ __attribute__((always_inline)) INLINE static void hydro_predict_extra(
 
   /* Update signal velocity if we need to */
   p->viscosity.v_sig = max(p->viscosity.v_sig, 2.f * soundspeed);
+
+  const float pressure_non_thermal = gas_non_thermal_pressure_from_internal_energy(p->rho, p->u_non_thermal);
+  const float soundspeed_non_thermal =
+      gas_soundspeed_from_pressure_non_thermal(p->rho, pressure_non_thermal);
+
+  p->force.pressure_non_thermal = pressure_non_thermal;
+  p->force.soundspeed_non_thermal = soundspeed_non_thermal;
+  p->viscosity.v_sig_non_thermal = max(p->viscosity.v_sig_non_thermal, 2.f * soundspeed_non_thermal);
 }
 
 /**
@@ -1125,9 +1342,13 @@ __attribute__((always_inline)) INLINE static void hydro_kick_extra(
 
   /* Integrate the internal energy forward in time */
   const float delta_u = p->u_dt * dt_therm;
+  const float delta_u_non_thermal = p->u_dt_non_thermal * dt_therm;
+  /* NOTE (Gerben): dt_therm is independent of gamma, so we can use 
+   * the same timestep for the evolution of both internal energies. */
 
   /* Do not decrease the energy by more than a factor of 2*/
   xp->u_full = max(xp->u_full + delta_u, 0.5f * xp->u_full);
+  xp->u_full_non_thermal = max(xp->u_full_non_thermal + delta_u_non_thermal, 0.5f * xp->u_full_non_thermal);
 
   /* Check against entropy floor */
   const float floor_A = entropy_floor(p, cosmo, floor_props);
@@ -1136,6 +1357,8 @@ __attribute__((always_inline)) INLINE static void hydro_kick_extra(
   /* Check against absolute minimum */
   const float min_u =
       hydro_props->minimal_internal_energy / cosmo->a_factor_internal_energy;
+  const float min_u_non_thermal =
+      hydro_props->minimal_non_thermal_internal_energy / cosmo->a_factor_non_thermal_internal_energy;
 
   /* Take highest of both limits */
   const float energy_min = max(min_u, floor_u);
@@ -1143,6 +1366,11 @@ __attribute__((always_inline)) INLINE static void hydro_kick_extra(
   if (xp->u_full < energy_min) {
     xp->u_full = energy_min;
     p->u_dt = 0.f;
+  }
+
+  if (xp->u_full_non_thermal < min_u_non_thermal) {
+    xp->u_full_non_thermal = min_u_non_thermal;
+    p->u_dt_non_thermal = 0.f;
   }
 }
 
@@ -1171,6 +1399,10 @@ __attribute__((always_inline)) INLINE static void hydro_convert_quantities(
   p->u *= factor;
   xp->u_full = p->u;
 
+  const float factor_non_thermal = 1.f / cosmo->a_factor_non_thermal_internal_energy;
+  p->u_non_thermal *= factor_non_thermal;
+  xp->u_full_non_thermal = p->u_non_thermal;
+
   /* Apply the minimal energy limit */
   const float min_comoving_energy =
       hydro_props->minimal_internal_energy / cosmo->a_factor_internal_energy;
@@ -1178,6 +1410,14 @@ __attribute__((always_inline)) INLINE static void hydro_convert_quantities(
     xp->u_full = min_comoving_energy;
     p->u = min_comoving_energy;
     p->u_dt = 0.f;
+  }
+
+  const float min_comoving_energy_non_thermal =
+      hydro_props->minimal_non_thermal_internal_energy / cosmo->a_factor_non_thermal_internal_energy;
+  if (xp->u_full_non_thermal < min_comoving_energy_non_thermal) {
+    xp->u_full_non_thermal = min_comoving_energy_non_thermal;
+    p->u_non_thermal = min_comoving_energy_non_thermal;
+    p->u_dt_non_thermal = 0.f;
   }
 
   /* Set the initial value of the artificial viscosity based on the non-variable
@@ -1199,6 +1439,14 @@ __attribute__((always_inline)) INLINE static void hydro_convert_quantities(
 
   p->force.pressure = pressure_including_floor;
   p->force.soundspeed = soundspeed;
+
+  /* Do the same for the non-thermal case */
+  const float pressure_non_thermal = gas_non_thermal_pressure_from_internal_energy(p->rho, p->u_non_thermal);
+  const float soundspeed_non_thermal =
+      gas_soundspeed_from_pressure_non_thermal(p->rho, pressure_non_thermal);
+
+  p->force.pressure_non_thermal = pressure_non_thermal;
+  p->force.soundspeed_non_thermal = soundspeed_non_thermal;
 }
 
 /**
@@ -1220,6 +1468,7 @@ __attribute__((always_inline)) INLINE static void hydro_first_init_part(
   xp->v_full[1] = p->v[1];
   xp->v_full[2] = p->v[2];
   xp->u_full = p->u;
+  xp->u_full_non_thermal = p->u_non_thermal;
 
   hydro_reset_acceleration(p);
   hydro_init_part(p, NULL);
@@ -1240,6 +1489,23 @@ __attribute__((always_inline)) INLINE static void
 hydro_set_init_internal_energy(struct part *p, float u_init) {
 
   p->u = u_init;
+}
+
+/**
+ * @brief Overwrite the initial non-thermal internal energy of a particle.
+ *
+ * Note that in the cases where the thermodynamic variable is not
+ * non-thermal internal energy but gets converted later, we must overwrite that
+ * field. The conversion to the actual variable happens later after
+ * the initial fake time-step.
+ *
+ * @param p The #part to write to.
+ * @param u_init The new initial non-thermal internal energy.
+ */
+__attribute__((always_inline)) INLINE static void
+hydro_set_init_internal_non_thermal_energy(struct part *p, float u_non_thermal_init) {
+
+  p->u_non_thermal = u_non_thermal_init;
 }
 
 #endif /* SWIFT_SPHENIX_HYDRO_H */

@@ -105,9 +105,10 @@ __attribute__((always_inline)) INLINE static integertime_t get_gpart_timestep(
                                            e->physical_constants, gp);
 
   const float a_hydro[3] = {0.f, 0.f, 0.f};
+  const float a_hydro_non_thermal[3] = {0.f, 0.f, 0.f};
   if (e->policy & engine_policy_self_gravity)
     new_dt_self = gravity_compute_timestep_self(
-        gp, a_hydro, e->gravity_properties, e->cosmology);
+        gp, a_hydro, a_hydro_non_thermal, e->gravity_properties, e->cosmology);
 
   /* Take the minimum of all */
   float new_dt = min(new_dt_self, new_dt_ext);
@@ -169,7 +170,7 @@ __attribute__((always_inline)) INLINE static integertime_t get_part_timestep(
 
     if (e->policy & engine_policy_self_gravity)
       new_dt_self_grav = gravity_compute_timestep_self(
-          p->gpart, p->a_hydro, e->gravity_properties, e->cosmology);
+          p->gpart, p->a_hydro, p->a_hydro_non_thermal, e->gravity_properties, e->cosmology);
 
     new_dt_grav = min(new_dt_self_grav, new_dt_ext_grav);
   }
@@ -205,8 +206,10 @@ __attribute__((always_inline)) INLINE static integertime_t get_part_timestep(
   new_dt = min(new_dt, e->dt_max);
 
   if (new_dt < e->dt_min)
-    error("part (id=%lld) wants a time-step (%e) below dt_min (%e)", p->id,
-          new_dt, e->dt_min);
+    error("part (id=%lld) wants a time-step (%e) below dt_min (%e), with hydro timestep (%e), energy (%e), "
+      "nt-energy (%e), soundspeed (%e), nt-soundspeed (%e), signal velocity (%e) and nt-signal velocity (%e)", p->id,
+      new_dt, e->dt_min, new_dt_hydro, p->u, p->u_non_thermal, p->force.soundspeed,
+      p->force.soundspeed_non_thermal, p->viscosity.v_sig, p->viscosity.v_sig_non_thermal);
 
   /* Convert to integer time */
   integertime_t new_dti = make_integer_timestep(
@@ -309,9 +312,10 @@ __attribute__((always_inline)) INLINE static integertime_t get_spart_timestep(
                                            e->physical_constants, sp->gpart);
 
   const float a_hydro[3] = {0.f, 0.f, 0.f};
+  const float a_hydro_non_thermal[3] = {0.f, 0.f, 0.f};
   if (e->policy & engine_policy_self_gravity)
     new_dt_self = gravity_compute_timestep_self(
-        sp->gpart, a_hydro, e->gravity_properties, e->cosmology);
+        sp->gpart, a_hydro, a_hydro_non_thermal, e->gravity_properties, e->cosmology);
 
   float new_dt_rt = FLT_MAX;
   if (e->policy & engine_policy_rt)
@@ -361,9 +365,10 @@ __attribute__((always_inline)) INLINE static integertime_t get_bpart_timestep(
                                            e->physical_constants, bp->gpart);
 
   const float a_hydro[3] = {0.f, 0.f, 0.f};
+  const float a_hydro_non_thermal[3] = {0.f, 0.f, 0.f};
   if (e->policy & engine_policy_self_gravity)
     new_dt_self = gravity_compute_timestep_self(
-        bp->gpart, a_hydro, e->gravity_properties, e->cosmology);
+        bp->gpart, a_hydro, a_hydro_non_thermal, e->gravity_properties, e->cosmology);
 
   /* Take the minimum of all */
   float new_dt = min3(new_dt_black_holes, new_dt_self, new_dt_ext);
@@ -410,9 +415,10 @@ __attribute__((always_inline)) INLINE static integertime_t get_sink_timestep(
                                            e->physical_constants, sink->gpart);
 
   const float a_hydro[3] = {0.f, 0.f, 0.f};
+  const float a_hydro_non_thermal[3] = {0.f, 0.f, 0.f};
   if (e->policy & engine_policy_self_gravity)
     new_dt_self = gravity_compute_timestep_self(
-        sink->gpart, a_hydro, e->gravity_properties, e->cosmology);
+        sink->gpart, a_hydro, a_hydro_non_thermal, e->gravity_properties, e->cosmology);
 
   /* Take the minimum of all */
   float new_dt = min3(new_dt_sink, new_dt_self, new_dt_ext);

@@ -53,6 +53,16 @@
 #define hydro_two_gamma_over_gamma_minus_one 5.f
 #define hydro_one_over_gamma 0.6f
 
+/* Relativisitic constants for the non-thermal energy */
+#define hydro_gamma_rel 1.33333333333333333f
+#define hydro_gamma_minus_one_rel 0.33333333333333333f
+// #define hydro_one_over_gamma_minus_one_rel 3.f /* Do not need this one */
+
+/* Testing phase where we set gamma_NT = 5/3 */
+// #define hydro_gamma_rel 1.66666666666666667f
+// #define hydro_gamma_minus_one_rel 0.66666666666666667f
+// #define hydro_one_over_gamma_minus_one_rel 1.5f
+
 #elif defined(HYDRO_GAMMA_7_5)
 
 #define hydro_gamma 1.4f
@@ -190,6 +200,26 @@ __attribute__((always_inline, const)) INLINE static float pow_gamma_minus_one(
 #endif
 }
 
+// /**
+//  * @brief Returns the argument to the power given by the adiabatic index minus
+//  * one
+//  *
+//  * Computes \f$x^{(\gamma-1)}\f$.
+//  */
+// __attribute__((always_inline, const)) INLINE static float pow_gamma_minus_one_rel(
+//     float x) {
+
+// #if defined(HYDRO_GAMMA_5_3)
+
+// #ifdef WITH_ICBRTF
+//   return 1.f / icbrtf(x);       /* x^(1/3) */
+// #else
+//   return cbrtf(x);          /* x^(1/3) */
+// #endif  // WITH_ICBRTF
+
+// #endif
+// }
+
 /**
  * @brief Returns one over the argument to the power given by the adiabatic
  * index minus one
@@ -229,6 +259,26 @@ pow_minus_gamma_minus_one(float x) {
 
   error("The adiabatic index is not defined !");
   return 0.f;
+
+#endif
+}
+
+/**
+ * @brief Returns one over the argument to the power given by the adiabatic
+ * index minus one
+ *
+ * Computes \f$x^{-(\gamma-1)}\f$.
+ */
+__attribute__((always_inline, const)) INLINE static float
+pow_minus_gamma_minus_one_rel(float x) {
+
+#if defined(HYDRO_GAMMA_5_3)
+
+#ifdef WITH_ICBRTF
+  return icbrtf(x);          /* x^(-1/3) */
+#else
+  return 1.f / cbrtf(x);            /* x^(-1/3) */
+#endif  // WITH_ICBRTF
 
 #endif
 }

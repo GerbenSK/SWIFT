@@ -59,6 +59,7 @@ void space_first_init_parts_mapper(void *restrict map_data, int count,
 
   const struct hydro_props *hydro_props = s->e->hydro_properties;
   const float u_init = hydro_props->initial_internal_energy;
+  const float u_init_non_thermal = hydro_props->initial_non_thermal_internal_energy;
   const float hydro_h_min_ratio = e->hydro_properties->h_min_ratio;
 
   const struct gravity_props *grav_props = s->e->gravity_properties;
@@ -103,6 +104,14 @@ void space_first_init_parts_mapper(void *restrict map_data, int count,
   if (u_init > 0.f) {
     for (int k = 0; k < count; k++) {
       hydro_set_init_internal_energy(&p[k], u_init);
+    }
+  }
+
+  /* Overwrite the non-thermal internal energy? */
+  if (u_init_non_thermal > 0.f) {
+    for (int k = 0; k < count; k++) {
+      hydro_set_init_internal_non_thermal_energy(&p[k], u_init_non_thermal);
+      message("Setting initial non-thermal internal energy to %g for particle %lld", u_init_non_thermal, p[k].id);
     }
   }
 

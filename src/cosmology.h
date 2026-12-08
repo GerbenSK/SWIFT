@@ -49,11 +49,21 @@ struct cosmology {
    */
   double a_factor_internal_energy;
 
+  /*! Power of the scale-factor used for non-thermal internal energy conversion to physical
+   */
+  double a_factor_non_thermal_internal_energy;
+
   /*! Power of the scale-factor used for pressure conversion to physical */
   double a_factor_pressure;
 
+  /*! Power of the scale-factor used for non-thermal pressure conversion to physical */
+  double a_factor_non_thermal_pressure;
+
   /*! Power of the scale-factor used for sound-speed conversion to physical */
   double a_factor_sound_speed;
+
+  /*! Power of the scale-factor used for non-thermal sound-speed conversion to physical */
+  double a_factor_sound_speed_non_thermal;
 
   /*! Power of the scale-factor used for relative velocities in visc. terms */
   double a_factor_mu;
@@ -66,6 +76,9 @@ struct cosmology {
 
   /*! Power of the scale-factor used for hydro accelerations */
   double a_factor_hydro_accel;
+
+  /*! Power of the scale-factor used for non-thermal hydro accelerations */
+  double a_factor_hydro_accel_non_thermal;
 
   /*! Current redshift */
   double z;
@@ -235,6 +248,9 @@ struct cosmology {
   /*! Kick factor (hydro) interpolation table */
   double *hydro_kick_fac_interp_table;
 
+  /*! Kick factor (hydro non-thermal) interpolation table */
+  double *hydro_kick_fac_interp_table_non_thermal;
+
   /*! Kick factor (hydro correction) interpolation table (GIZMO-MFV only) */
   double *hydro_kick_corr_interp_table;
 
@@ -284,6 +300,9 @@ double cosmology_get_grav_kick_factor(const struct cosmology *cosmo,
 double cosmology_get_hydro_kick_factor(const struct cosmology *cosmo,
                                        const integertime_t ti_start,
                                        const integertime_t ti_end);
+double cosmology_get_hydro_kick_factor_non_thermal(const struct cosmology *cosmo,
+                                       const integertime_t ti_start,
+                                       const integertime_t ti_end);                                
 double cosmology_get_therm_kick_factor(const struct cosmology *cosmo,
                                        const integertime_t ti_start,
                                        const integertime_t ti_end);

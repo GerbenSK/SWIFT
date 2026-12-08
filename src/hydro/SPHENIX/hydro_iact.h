@@ -118,6 +118,12 @@ __attribute__((always_inline)) INLINE static void runner_iact_density(
   pj->density.rot_v[1] += facj * curlvr[1];
   pj->density.rot_v[2] += facj * curlvr[2];
 
+  /* Calculate the neighboring velocity using SPH smoothing */
+  for (int k = 0; k < 3; k++) {
+    pi->density.v_neighbour[k] += (mj / pj->rho) * wi * pj->v[k];
+    pj->density.v_neighbour[k] += (mi / pi->rho) * wj * pi->v[k];
+  }
+
 #ifdef SWIFT_HYDRO_DENSITY_CHECKS
   pi->n_density += wi;
   pj->n_density += wj;
@@ -228,15 +234,16 @@ __attribute__((always_inline)) INLINE static void runner_iact_gradient(
                      (pi->v[2] - pj->v[2]) * dx[2];
 
   /* Add Hubble flow */
-
   const float dvdr_Hubble = dvdr + a2_Hubble * r2;
+
   /* Are the particles moving towards each others ? */
   const float omega_ij = min(dvdr_Hubble, 0.f);
   const float mu_ij = fac_mu * r_inv * omega_ij; /* This is 0 or negative */
-
+                                                 
   /* Signal velocity */
   const float new_v_sig =
       signal_velocity(dx, pi, pj, mu_ij, const_viscosity_beta);
+  /* TODO (Gerben) 28/10: Only use thermal signal velocity here? */
 
   /* Update if we need to */
   pi->viscosity.v_sig = max(pi->viscosity.v_sig, new_v_sig);
@@ -317,6 +324,7 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_gradient(
   /* Signal velocity */
   const float new_v_sig =
       signal_velocity(dx, pi, pj, mu_ij, const_viscosity_beta);
+  /* TODO (Gerben) 28/10: Only use thermal signal velocity here? */
 
   /* Update if we need to */
   pi->viscosity.v_sig = max(pi->viscosity.v_sig, new_v_sig);
@@ -377,6 +385,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
   const float pressurei = pi->force.pressure;
   const float pressurej = pj->force.pressure;
 
+  const float pressurei_non_thermal = pi->force.pressure_non_thermal;
+  const float pressurej_non_thermal = pj->force.pressure_non_thermal;
+
   /* Get the kernel for hi. */
   const float hi_inv = 1.0f / hi;
   const float hid_inv = pow_dimension_plus_one(hi_inv); /* 1/h^(d+1) */
@@ -407,6 +418,8 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
 
   /* Compute sound speeds and signal velocity */
   const float v_sig = signal_velocity(dx, pi, pj, mu_ij, const_viscosity_beta);
+  /* NOTE (Gerben): Signal velocity here uses only thermal pressure as
+   * non-thermal energy does not partake in the viscosity */
 
   /* Variable smoothing length term */
   const float f_ij = 1.f - pi->force.f / mj;
@@ -427,19 +440,36 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
       0.5f * visc * (wi_dr * f_ij + wj_dr * f_ji) * r_inv;
 
   /* Compute gradient terms */
-  const float P_over_rho2_i = pressurei / (rhoi * rhoi) * f_ij;
-  const float P_over_rho2_j = pressurej / (rhoj * rhoj) * f_ji;
+  const float rho2i = rhoi * rhoi; /* NOTE (Gerben): Calculate and save rho squared for */
+  const float rho2j = rhoj * rhoj; /* both particles to avoid repeated calculations */
+
+  const float P_over_rho2_i = pressurei / rho2i * f_ij;
+  const float P_over_rho2_j = pressurej / rho2j * f_ji;
+
+  const float P_over_rho2_i_non_thermal = pressurei_non_thermal / rho2i * f_ij;
+  const float P_over_rho2_j_non_thermal = pressurej_non_thermal / rho2j * f_ji;
+
+  const float cosmo_factor_non_thermal = a;
 
   /* SPH acceleration term */
+//   const float sph_acc_term =
+//       (P_over_rho2_i * wi_dr + P_over_rho2_j * wj_dr) * r_inv;
+//   const float sph_acc_term_non_thermal =
+//       (P_over_rho2_i_non_thermal * wi_dr + P_over_rho2_j_non_thermal * wj_dr) * r_inv;
   const float sph_acc_term =
-      (P_over_rho2_i * wi_dr + P_over_rho2_j * wj_dr) * r_inv;
+      ((P_over_rho2_i + P_over_rho2_i_non_thermal * cosmo_factor_non_thermal) * wi_dr 
+      + (P_over_rho2_j + P_over_rho2_j_non_thermal * cosmo_factor_non_thermal) * wj_dr) * r_inv;
+  /* NOTE (Gerben): We can also integrate the non-thermal acceleration term with a 
+   * different kick factor see cosmology.c:cosmology_get_hydro_kick_factor_non_thermal().
+   * This is more accurate than simply adding a term a^(3(gamma_th - gamma_nt)) to the
+   * non-thermal pressure component. */
 
   /* Adaptive softening acceleration term */
   const float adapt_soft_acc_term =
       adaptive_softening_get_acc_term(pi, pj, wi_dr, wj_dr, f_ij, f_ji, r_inv);
 
   /* Assemble the acceleration */
-  const float acc = sph_acc_term + visc_acc_term + adapt_soft_acc_term;
+  const float acc = sph_acc_term + visc_acc_term + adapt_soft_acc_term; 
 
   /* Use the force Luke ! */
   pi->a_hydro[0] -= mj * acc * dx[0];
@@ -450,14 +480,28 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
   pj->a_hydro[1] += mi * acc * dx[1];
   pj->a_hydro[2] += mi * acc * dx[2];
 
+//   pi->a_hydro_non_thermal[0] -= mj * sph_acc_term_non_thermal * dx[0];
+//   pi->a_hydro_non_thermal[1] -= mj * sph_acc_term_non_thermal * dx[1];
+//   pi->a_hydro_non_thermal[2] -= mj * sph_acc_term_non_thermal * dx[2];
+
+//   pj->a_hydro_non_thermal[0] += mi * sph_acc_term_non_thermal * dx[0];
+//   pj->a_hydro_non_thermal[1] += mi * sph_acc_term_non_thermal * dx[1];
+//   pj->a_hydro_non_thermal[2] += mi * sph_acc_term_non_thermal * dx[2];
+
   /* Get the time derivative for u. */
   const float sph_du_term_i = P_over_rho2_i * dvdr * r_inv * wi_dr;
   const float sph_du_term_j = P_over_rho2_j * dvdr * r_inv * wj_dr;
+  const float sph_du_term_i_non_thermal = P_over_rho2_i_non_thermal * dvdr * r_inv * wi_dr;
+  const float sph_du_term_j_non_thermal = P_over_rho2_j_non_thermal * dvdr * r_inv * wj_dr;
+  /* NOTE (Gerben): For the du/dt equations, we do want to keep the non-thermal pressure term 
+   * in the gamma_nt frame to avoid getting additional factors of H that become very messy */
 
   /* Viscosity term */
   const float visc_du_term = 0.5f * visc_acc_term * dvdr_Hubble;
 
-  /* Diffusion term */
+  // TODO (Gerben) 18/09: Should we also include diffusion for the non-thermal case? 
+  // --> 29/09: Matthieu says yes, but make it simple and depend on the Laplacian of u_non_thermal
+  /* Diffusion term */ 
   /* Combine the alpha_diff into a pressure-based switch -- this allows the
    * alpha from the highest pressure particle to dominate, so that the
    * diffusion limited particles always take precedence - another trick to
@@ -470,7 +514,7 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
                         fabsf(fac_mu * r_inv * dvdr_Hubble));
   /* wi_dx + wj_dx / 2 is F_ij */
   const float diff_du_term =
-      v_diff * (pi->u - pj->u) * (f_ij * wi_dr / rhoi + f_ji * wj_dr / rhoj);
+      v_diff * (pi->u - pj->u) * (f_ij * wi_dr / rhoi + f_ji * wj_dr / rhoj); 
 
   /* Assemble the energy equation term */
   const float du_dt_i = sph_du_term_i + visc_du_term + diff_du_term;
@@ -479,6 +523,10 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
   /* Internal energy time derivative */
   pi->u_dt += du_dt_i * mj;
   pj->u_dt += du_dt_j * mi;
+
+  /* Non-thermal internal energy time derivative */
+  pi->u_dt_non_thermal += sph_du_term_i_non_thermal * mj;
+  pj->u_dt_non_thermal += sph_du_term_j_non_thermal * mi;
 
   /* Get the time derivative for h. */
   pi->force.h_dt -= mj * dvdr * r_inv / rhoj * wi_dr;
@@ -526,6 +574,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
   const float pressurei = pi->force.pressure;
   const float pressurej = pj->force.pressure;
 
+  const float pressurei_non_thermal = pi->force.pressure_non_thermal;
+  const float pressurej_non_thermal = pj->force.pressure_non_thermal;
+
   /* Get the kernel for hi. */
   const float hi_inv = 1.0f / hi;
   const float hid_inv = pow_dimension_plus_one(hi_inv); /* 1/h^(d+1) */
@@ -556,6 +607,8 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
 
   /* Compute sound speeds and signal velocity */
   const float v_sig = signal_velocity(dx, pi, pj, mu_ij, const_viscosity_beta);
+  /* NOTE (Gerben): Signal velocity here uses only thermal pressure as
+   * non-thermal energy does not partake in the viscosity */
 
   /* Variable smoothing length term */
   const float f_ij = 1.f - pi->force.f / mj;
@@ -576,13 +629,30 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
       0.5f * visc * (wi_dr * f_ij + wj_dr * f_ji) * r_inv;
 
   /* Compute gradient terms */
-  const float P_over_rho2_i = pressurei / (rhoi * rhoi) * f_ij;
-  const float P_over_rho2_j = pressurej / (rhoj * rhoj) * f_ji;
+  const float rho2i = rhoi * rhoi; /* NOTE (Gerben): Calculate and save rho squared for */
+  const float rho2j = rhoj * rhoj; /* both particles to avoid repeated calculations */
+
+  const float P_over_rho2_i = pressurei / rho2i * f_ij;
+  const float P_over_rho2_j = pressurej / rho2j * f_ji;
+
+  const float P_over_rho2_i_non_thermal = pressurei_non_thermal / rho2i * f_ij;
+  const float P_over_rho2_j_non_thermal = pressurej_non_thermal / rho2j * f_ji;
+  
+  const float cosmo_factor_non_thermal = a;
 
   /* SPH acceleration term */
+//   const float sph_acc_term =
+//       (P_over_rho2_i * wi_dr + P_over_rho2_j * wj_dr) * r_inv;
+//   const float sph_acc_term_non_thermal =
+//       (P_over_rho2_i_non_thermal * wi_dr + P_over_rho2_j_non_thermal * wj_dr) * r_inv;
   const float sph_acc_term =
-      (P_over_rho2_i * wi_dr + P_over_rho2_j * wj_dr) * r_inv;
-
+      ((P_over_rho2_i + P_over_rho2_i_non_thermal * cosmo_factor_non_thermal) * wi_dr 
+      + (P_over_rho2_j + P_over_rho2_j_non_thermal * cosmo_factor_non_thermal) * wj_dr) * r_inv;
+  /* NOTE (Gerben): We can also integrate the non-thermal acceleration term with a 
+   * different kick factor see cosmology.c:cosmology_get_hydro_kick_factor_non_thermal().
+   * This is more accurate than simply adding a term a^(3(gamma_th - gamma_nt)) to the
+   * non-thermal pressure component. */
+      
   /* Adaptive softening acceleration term */
   const float adapt_soft_acc_term =
       adaptive_softening_get_acc_term(pi, pj, wi_dr, wj_dr, f_ij, f_ji, r_inv);
@@ -595,8 +665,19 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
   pi->a_hydro[1] -= mj * acc * dx[1];
   pi->a_hydro[2] -= mj * acc * dx[2];
 
-  /* Get the time derivative for u. */
+//   pi->a_hydro_non_thermal[0] -= mj * sph_acc_term_non_thermal * dx[0];
+//   pi->a_hydro_non_thermal[1] -= mj * sph_acc_term_non_thermal * dx[1];
+//   pi->a_hydro_non_thermal[2] -= mj * sph_acc_term_non_thermal * dx[2];
+
+  /* Get the time derivative for u. */ 
   const float sph_du_term_i = P_over_rho2_i * dvdr * r_inv * wi_dr;
+  const float sph_du_term_i_non_thermal = P_over_rho2_i_non_thermal * dvdr * r_inv * wi_dr;
+  // if (sph_du_term_i_non_thermal > 0.f){
+  //   message("NonSym: We get du_dt = (%e) > 0 for particle, with non-thermal pressure (%e) and non-thermal energy (%e)",
+  //   sph_du_term_i_non_thermal, pressurei_non_thermal, pi->u_non_thermal);
+  // }
+  /* NOTE (Gerben): For the du/dt equations, we do want to keep the non-thermal pressure term 
+   * in the gamma_nt frame to avoid getting additional factor of H that become very messy */
 
   /* Viscosity term */
   const float visc_du_term = 0.5f * visc_acc_term * dvdr_Hubble;
@@ -621,6 +702,7 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
 
   /* Internal energy time derivative */
   pi->u_dt += du_dt_i * mj;
+  pi->u_dt_non_thermal += sph_du_term_i_non_thermal * mj;
 
   /* Get the time derivative for h. */
   pi->force.h_dt -= mj * dvdr * r_inv / rhoj * wi_dr;

@@ -506,11 +506,13 @@ runner_iact_nonsym_feedback_apply(
 
   /* Convert this to a specific thermal energy */
   const double u_new_enrich = new_thermal_energy * new_mass_inv;
+  const float u_old_non_thermal = hydro_get_physical_non_thermal_internal_energy(pj, xpj, cosmo);
 
   /* Do the energy injection. */
   hydro_set_physical_internal_energy(pj, xpj, cosmo, u_new_enrich);
   hydro_set_drifted_physical_internal_energy(pj, cosmo, /*pfloor=*/NULL,
-                                             u_new_enrich);
+                                             u_new_enrich,
+                                             u_old_non_thermal);
 
   /* Synchronize the particle on the timeline if we've got some extra
    * thermal energy from the SNII kicks that have not occured */

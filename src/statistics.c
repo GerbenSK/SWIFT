@@ -71,10 +71,12 @@ void stats_add(struct statistics *a, const struct statistics *b) {
   /* Add everything */
   a->E_kin += b->E_kin;
   a->E_int += b->E_int;
+  a->E_int_non_thermal += b->E_int_non_thermal;
   a->E_pot_self += b->E_pot_self;
   a->E_pot_ext += b->E_pot_ext;
   a->E_rad += b->E_rad;
   a->entropy += b->entropy;
+  a->entropy_non_thermal += b->entropy_non_thermal;
   a->gas_mass += b->gas_mass;
   a->dm_mass += b->dm_mass;
   a->sink_mass += b->sink_mass;
@@ -175,7 +177,9 @@ void stats_collect_part_mapper(void *map_data, int nr_parts, void *extra_data) {
 
     const float m = hydro_get_mass(p);
     const float entropy = hydro_get_drifted_physical_entropy(p, cosmo);
+//     const float entropy_non_thermal = hydro_get_drifted_physical_non_thermal_entropy(p, cosmo);
     const float u_inter = hydro_get_drifted_physical_internal_energy(p, cosmo);
+    const float u_inter_non_thermal = hydro_get_drifted_physical_non_thermal_internal_energy(p, cosmo);
 
     /* Collect mass */
     stats.gas_mass += m;
@@ -233,6 +237,7 @@ void stats_collect_part_mapper(void *map_data, int nr_parts, void *extra_data) {
     stats.E_kin += 0.5f * m * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) *
                    a_inv2; /* 1/2 m a^2 \dot{r}^2 */
     stats.E_int += m * u_inter;
+    stats.E_int_non_thermal += m * u_inter_non_thermal;
     stats.E_rad += cooling_get_radiated_energy(xp);
     if (gp != NULL && with_self_grav)
       stats.E_pot_self += 0.5f * m * gravity_get_physical_potential(gp, cosmo);
@@ -242,6 +247,7 @@ void stats_collect_part_mapper(void *map_data, int nr_parts, void *extra_data) {
 
     /* Collect entropy */
     stats.entropy += m * entropy;
+//     stats.entropy_non_thermal += m * entropy_non_thermal;
 
     /* Collect magnetic energy */
     stats.E_mag += mhd_get_magnetic_energy(p, xp);
@@ -867,23 +873,30 @@ void stats_write_file_header(FILE *file, const struct unit_system *restrict us,
   fprintf(file, "# (39) Total jet power of the BHs. \n");
   fprintf(file, "#      Unit = %e erg * s**-1\n",
           units_cgs_conversion_factor(us, UNIT_CONV_POWER));
+  fprintf(file, "# (40) Total non-thermal internal energy of the gas. \n");
+  fprintf(file, "#      Unit = %e erg\n",
+          units_cgs_conversion_factor(us, UNIT_CONV_ENERGY));
+//   fprintf(file, "# (41) Total non-thermal gas entropy (physical). \n");
+//   fprintf(file, "#      Unit = %e gram**(%.3f) * cm**(%.3f) * s**(%.3f)\n",
+//           units_cgs_conversion_factor(us, UNIT_CONV_ENTROPY), 2.f - hydro_gamma_rel,
+//           3.f * hydro_gamma_rel - 1.f, -2.f);
 
   fprintf(file, "#\n");
   fprintf(
       file,
       "#%14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s "
       "%14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s "
-      "%14s %14s %14s %14s %14s %14s %14s  %14s  %14s  %14s %14s  %14s \n",
+      "%14s %14s %14s %14s %14s %14s %14s  %14s  %14s  %14s %14s  %14s %14s %14s \n",
       "(0)", "(1)", "(2)", "(3)", "(4)", "(5)", "(6)", "(7)", "(8)", "(9)",
       "(10)", "(11)", "(12)", "(13)", "(14)", "(15)", "(16)", "(17)", "(18)",
       "(19)", "(20)", "(21)", "(22)", "(23)", "(24)", "(25)", "(26)", "(27)",
       "(28)", "(29)", "(30)", "(31)", "(32)", "(33)", "(34)", "(35)", "(36)",
-      "(37)", "(38)", "(39)");
+      "(37)", "(38)", "(39)", "(40)", "(41)");
   fprintf(
       file,
       "#%14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s "
       "%14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s "
-      "%14s %14s %14s %14s %14s %14s %14s  %14s  %14s  %14s %14s %14s \n",
+      "%14s %14s %14s %14s %14s %14s %14s  %14s  %14s  %14s %14s  %14s %14s %14s\n",
       "Step", "Time", "a", "z", "Total mass", "Gas mass", "DM mass",
       "Sink mass", "Star mass", "BH mass", "Gas Z mass", "Star Z mass",
       "BH Z mass", "Kin. Energy", "Int. Energy", "Pot. energy", "Rad. energy",
@@ -891,7 +904,7 @@ void stats_write_file_header(FILE *file, const struct unit_system *restrict us,
       "Ang. mom. x", "Ang. mom. y", "Ang. mom. z", "BH acc. rate",
       "BH acc. mass", "BH sub. mass", "Gas H mass", "Gas H2 mass",
       "Gas HI mass", "Gas He mass", "Mag. Energy", "DivB err", "Cr. Helicity",
-      "Mag. Helicity", "BH bol. lum.", "BH jet power");
+      "Mag. Helicity", "BH bol. lum.", "BH jet power", "NT Int. Energy", "NT Gas Entropy");
 
   fflush(file);
 }
@@ -918,7 +931,7 @@ void stats_write_to_file(FILE *file, const struct statistics *stats,
       file,
       " %14d %14e %14.7f %14.7f %14e %14e %14e %14e %14e %14e %14e %14e %14e "
       "%14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e "
-      "%14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e\n",
+      "%14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e %14e \n",
       step, time, a, z, stats->total_mass, stats->gas_mass, stats->dm_mass,
       stats->sink_mass, stats->star_mass, stats->bh_mass, stats->gas_Z_mass,
       stats->star_Z_mass, stats->bh_Z_mass, stats->E_kin, stats->E_int, E_pot,
@@ -929,7 +942,7 @@ void stats_write_to_file(FILE *file, const struct statistics *stats,
       stats->bh_subgrid_mass, stats->gas_H_mass, stats->gas_H2_mass,
       stats->gas_HI_mass, stats->gas_He_mass, stats->E_mag, stats->divB_error,
       stats->H_cross, stats->H_mag, stats->bh_bolometric_luminosity,
-      stats->bh_jet_power);
+      stats->bh_jet_power, stats->E_int_non_thermal, stats->entropy_non_thermal);
 
   fflush(file);
 }

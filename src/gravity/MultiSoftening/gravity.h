@@ -194,6 +194,7 @@ gravity_get_physical_potential(const struct gpart *gp,
 __attribute__((always_inline)) INLINE static float
 gravity_compute_timestep_self(const struct gpart *const gp,
                               const float a_hydro[3],
+                              const float a_hydro_non_thermal[3],
                               const struct gravity_props *grav_props,
                               const struct cosmology *cosmo) {
 
@@ -211,6 +212,13 @@ gravity_compute_timestep_self(const struct gpart *const gp,
   a_phys_x += a_hydro[0] * cosmo->a_factor_hydro_accel;
   a_phys_y += a_hydro[1] * cosmo->a_factor_hydro_accel;
   a_phys_z += a_hydro[2] * cosmo->a_factor_hydro_accel;
+
+  /* Get physical acceleration (hydro contribution) */
+  a_phys_x += a_hydro_non_thermal[0] * cosmo->a_factor_hydro_accel_non_thermal;
+  a_phys_y += a_hydro_non_thermal[1] * cosmo->a_factor_hydro_accel_non_thermal;
+  a_phys_z += a_hydro_non_thermal[2] * cosmo->a_factor_hydro_accel_non_thermal;
+  /* NOTE (Gerben): We can also separate the non-thermal and thermal SPH
+   * acceleration components, with different dt_hydro_kick factors */
 
   const float ac2 =
       a_phys_x * a_phys_x + a_phys_y * a_phys_y + a_phys_z * a_phys_z;

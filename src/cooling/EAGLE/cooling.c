@@ -919,7 +919,7 @@ __attribute__((always_inline)) INLINE float cooling_get_radiated_energy(
 }
 
 /**
- * @brief Split the coolong content of a particle into n pieces
+ * @brief Split the cooling content of a particle into n pieces
  *
  * @param p The #part.
  * @param xp The #xpart.
@@ -961,12 +961,15 @@ void cooling_Hydrogen_reionization(
     if (part_is_inhibited(p, s->e)) continue;
 
     const float old_u = hydro_get_physical_internal_energy(p, xp, cosmo);
+    const float old_u_non_thermal = hydro_get_physical_non_thermal_internal_energy(p, xp, cosmo);
     const float new_u = old_u + extra_heat;
 
     hydro_set_physical_internal_energy(p, xp, cosmo, new_u);
-    hydro_set_drifted_physical_internal_energy(p, cosmo, pressure_floor, new_u);
-  }
-}
+    hydro_set_drifted_physical_internal_energy(p, cosmo, pressure_floor, new_u, old_u_non_thermal); 
+    /* NOTE (Gerben):We don't want to change the non-thermal energy itself,
+     * as it is not affected by the reionization heating. */
+    }
+}                                                                                                 
 
 /**
  * @brief Initialises properties stored in the cooling_function_data struct

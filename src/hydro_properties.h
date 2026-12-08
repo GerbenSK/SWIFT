@@ -94,11 +94,17 @@ struct hydro_props {
   /*! Minimal physical internal energy per unit mass (internal units) */
   float minimal_internal_energy;
 
+  /*! Minimal physical non-thermal internal energy per unit mass (internal units) */
+  float minimal_non_thermal_internal_energy;
+
   /*! Initial temperature */
   float initial_temperature;
 
   /*! Initial physical internal energy per unit mass (internal units) */
   float initial_internal_energy;
+
+  /*! Initial physical non-thermal internal energy per unit mass (internal units) */
+  float initial_non_thermal_internal_energy;
 
   /*! Primordial hydrogen mass fraction for initial energy conversion */
   float hydrogen_mass_fraction;

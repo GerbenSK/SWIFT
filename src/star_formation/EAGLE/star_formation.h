@@ -191,7 +191,7 @@ struct star_formation {
 };
 
 /**
- * @brief Calculate if the satisfies the conditions for star formation.
+ * @brief Calculate if the gas particle satisfies the conditions for star formation.
  *
  * @param starform the star formation law properties to use.
  * @param p the gas particles.
@@ -416,7 +416,8 @@ INLINE static void star_formation_compute_SFR_pressure_law(
    * the maximum the physical pressure of the particle and the
    * floor pressure. The floor pressure is used implicitly
    * when getting the physical pressure. */
-  const double pressure = hydro_get_physical_pressure(p, cosmo);
+  double pressure = hydro_get_physical_pressure(p, cosmo);
+  pressure += hydro_get_physical_non_thermal_pressure(p, cosmo); /* Add non-thermal pressure to the total pressure */
 
   /* Calculate the specific star formation rate */
   double SFRpergasmass;

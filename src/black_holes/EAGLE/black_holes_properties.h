@@ -197,6 +197,9 @@ struct black_holes_props {
   /*! Switch to make nheat use the constant dT as basis, not actual dT */
   int AGN_use_nheat_with_fixed_dT;
 
+  /* Fraction of AGN feedback energy that goes into non-thermal energy */
+  float non_thermal_fraction;
+
   /* ---- Properties of the repositioning model --- */
 
   /*! Maximal mass of BH to reposition */
@@ -488,6 +491,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
     bp->nheat_limit =
         parser_get_param_float(params, "EAGLEAGN:AGN_nheat_limit");
   }
+
+  /* Fraction of AGN feedback energy that goes into non-thermal energy */
+  bp->non_thermal_fraction =
+      parser_get_param_float(params, "EAGLEAGN:AGN_frac_energy_to_non_thermal");
 
   /* We must always read a default value to initialize BHs to */
   bp->num_ngbs_to_heat =

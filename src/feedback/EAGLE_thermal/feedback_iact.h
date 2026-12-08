@@ -378,11 +378,13 @@ runner_iact_nonsym_feedback_apply(
 
   /* Convert this to a specific thermal energy */
   const double u_new_enrich = new_thermal_energy * new_mass_inv;
+  const float u_old_non_thermal = hydro_get_physical_non_thermal_internal_energy(pj, xpj, cosmo);
 
   /* Do the energy injection. */
   hydro_set_physical_internal_energy(pj, xpj, cosmo, u_new_enrich);
   hydro_set_drifted_physical_internal_energy(pj, cosmo, /*pfloor=*/NULL,
-                                             u_new_enrich);
+                                             u_new_enrich,
+                                             u_old_non_thermal);
 
   /* Finally, SNII stochastic feedback */
 
@@ -411,10 +413,12 @@ runner_iact_nonsym_feedback_apply(
       const double u_new =
           u_init + delta_u * (float)N_of_SNII_energy_inj_received_by_gas;
 
+      const float u_old_non_thermal = hydro_get_physical_non_thermal_internal_energy(pj, xpj, cosmo);
       /* Inject energy into the particle */
       hydro_set_physical_internal_energy(pj, xpj, cosmo, u_new);
       hydro_set_drifted_physical_internal_energy(pj, cosmo, /*pfloor=*/NULL,
-                                                 u_new);
+                                                 u_new,
+                                                 u_old_non_thermal);
 
       /* Impose maximal viscosity */
       hydro_diffusive_feedback_reset(pj);

@@ -67,6 +67,9 @@ struct xpart {
   /*! Internal energy at the last full step. */
   float u_full;
 
+  /*! Internal non-thermal energy at the last full step. */
+  float u_full_non_thermal;
+
   /*! Additional data used to record particle splits */
   struct particle_splitting_data split_data;
 
@@ -119,6 +122,9 @@ struct part {
   /*! Particle acceleration. */
   float a_hydro[3];
 
+  /*! Particle non-thermal acceleration. */
+  float a_hydro_non_thermal[3];
+
   /*! Particle mass. */
   float mass;
 
@@ -128,8 +134,17 @@ struct part {
   /*! Particle internal energy. */
   float u;
 
+  /*! Particle internal non-thermal energy. */
+  float u_non_thermal;
+
+  /*! Particle internal inactive non-thermal energy. */
+  float u_non_thermal_inactive;
+
   /*! Time derivative of the internal energy. */
   float u_dt;
+
+  /*! Time derivative of the internal non-thermal energy. */
+  float u_dt_non_thermal;
 
   /*! Particle density. */
   float rho;
@@ -151,6 +166,9 @@ struct part {
 
     /*! Signal velocity */
     float v_sig;
+
+    /*! Non-thermal signal velocity */
+    float v_sig_non_thermal;
 
   } viscosity;
 
@@ -189,6 +207,9 @@ struct part {
       /*! Particle velocity curl. */
       float rot_v[3];
 
+      /*! Neighbouring particle velocity. */
+      float v_neighbour[3];
+
     } density;
 
     /**
@@ -203,11 +224,17 @@ struct part {
       /*! "Grad h" term -- only partial in P-U */
       float f;
 
-      /*! Particle pressure. */
-      float pressure;
+      /*! Particle thermal pressure. */
+      float pressure; /* NOTE (Gerben): this is only the "standard" thermal pressure */
+
+      /*! Particle non-thermalpressure. */
+      float pressure_non_thermal;
 
       /*! Particle soundspeed. */
-      float soundspeed;
+      float soundspeed; /* NOTE (Gerben): this is only the "standard" thermal soundspeed */
+
+      /*! Non-thermal particle soundspeed. */
+      float soundspeed_non_thermal;
 
       /*! Time derivative of smoothing length  */
       float h_dt;

@@ -43,7 +43,7 @@ INLINE static void hydro_read_particles(struct part *parts,
                                         struct io_props *list,
                                         int *num_fields) {
 
-  *num_fields = 8;
+  *num_fields = 9;
 
   /* List what we want to read */
   list[0] = io_make_input_field("Coordinates", DOUBLE, 3, COMPULSORY,
@@ -62,6 +62,8 @@ INLINE static void hydro_read_particles(struct part *parts,
                                 UNIT_CONV_ACCELERATION, parts, a_hydro);
   list[7] = io_make_input_field("Density", FLOAT, 1, OPTIONAL,
                                 UNIT_CONV_DENSITY, parts, rho);
+  list[8] = io_make_input_field("InternalNonThermalEnergy", FLOAT, 1, OPTIONAL,
+                                UNIT_CONV_ENERGY_PER_UNIT_MASS, parts, u_non_thermal);
 }
 
 INLINE static void convert_S(const struct engine *e, const struct part *p,
@@ -74,6 +76,12 @@ INLINE static void convert_P(const struct engine *e, const struct part *p,
                              const struct xpart *xp, float *ret) {
 
   ret[0] = hydro_get_comoving_pressure(p);
+}
+
+INLINE static void convert_P_non_thermal(const struct engine *e, const struct part *p,
+                             const struct xpart *xp, float *ret) {
+
+  ret[0] = hydro_get_comoving_non_thermal_pressure(p);
 }
 
 INLINE static void convert_part_pos(const struct engine *e,
@@ -111,7 +119,7 @@ INLINE static void convert_part_vel(const struct engine *e,
   const integertime_t ti_end = get_integer_time_end(ti_current, p->time_bin);
 
   /* Get time-step since the last kick */
-  float dt_kick_grav, dt_kick_hydro;
+  float dt_kick_grav, dt_kick_hydro, dt_kick_hydro_non_thermal;
   if (with_cosmology) {
     dt_kick_grav = cosmology_get_grav_kick_factor(cosmo, ti_beg, ti_current);
     dt_kick_grav -=
@@ -119,15 +127,19 @@ INLINE static void convert_part_vel(const struct engine *e,
     dt_kick_hydro = cosmology_get_hydro_kick_factor(cosmo, ti_beg, ti_current);
     dt_kick_hydro -=
         cosmology_get_hydro_kick_factor(cosmo, ti_beg, (ti_beg + ti_end) / 2);
+    dt_kick_hydro_non_thermal = cosmology_get_hydro_kick_factor_non_thermal(cosmo, ti_beg, ti_current);
+    dt_kick_hydro_non_thermal -=
+        cosmology_get_hydro_kick_factor_non_thermal(cosmo, ti_beg, (ti_beg + ti_end) / 2);
   } else {
     dt_kick_grav = (ti_current - ((ti_beg + ti_end) / 2)) * time_base;
     dt_kick_hydro = (ti_current - ((ti_beg + ti_end) / 2)) * time_base;
+    dt_kick_hydro_non_thermal = (ti_current - ((ti_beg + ti_end) / 2)) * time_base;
   }
 
   /* Extrapolate the velocites to the current time (hydro term)*/
-  ret[0] = xp->v_full[0] + p->a_hydro[0] * dt_kick_hydro;
-  ret[1] = xp->v_full[1] + p->a_hydro[1] * dt_kick_hydro;
-  ret[2] = xp->v_full[2] + p->a_hydro[2] * dt_kick_hydro;
+  ret[0] = xp->v_full[0] + p->a_hydro[0] * dt_kick_hydro + p->a_hydro_non_thermal[0] * dt_kick_hydro_non_thermal;
+  ret[1] = xp->v_full[1] + p->a_hydro[1] * dt_kick_hydro + p->a_hydro_non_thermal[1] * dt_kick_hydro_non_thermal;
+  ret[2] = xp->v_full[2] + p->a_hydro[2] * dt_kick_hydro + p->a_hydro_non_thermal[2] * dt_kick_hydro_non_thermal;
 
   /* Add the gravity term */
   if (p->gpart != NULL) {
@@ -192,7 +204,7 @@ INLINE static void hydro_write_particles(const struct part *parts,
                                          struct io_props *list,
                                          int *num_fields) {
 
-  *num_fields = 16;
+  *num_fields = 18;
 
   /* List what we want to write */
   list[0] = io_make_output_field_convert_part(
@@ -216,7 +228,10 @@ INLINE static void hydro_write_particles(const struct part *parts,
       "InternalEnergies", FLOAT, 1, UNIT_CONV_ENERGY_PER_UNIT_MASS,
       -3.f * hydro_gamma_minus_one, parts, u,
       "Co-moving thermal energies per unit mass of the particles");
-
+  /* NOTE (Gerben): InternalEnergies is the "standard" thermal internal energy, 
+   * not the non-thermal internal energy, nor the sum of the two.
+   * The non-thermal internal energy is written to a separate field below. */
+    
   list[5] = io_make_physical_output_field(
       "ParticleIDs", ULONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, parts, id,
       /*can convert to comoving=*/0, "Unique IDs of the particles");
@@ -231,7 +246,10 @@ INLINE static void hydro_write_particles(const struct part *parts,
 
   list[8] = io_make_output_field_convert_part(
       "Pressures", FLOAT, 1, UNIT_CONV_PRESSURE, -3.f * hydro_gamma, parts,
-      xparts, convert_P, "Co-moving pressures of the particles");
+      xparts, convert_P, "Co-moving pressures of the particles"); 
+  /* NOTE (Gerben): Pressures is the "standard" thermal pressure, 
+   * not the non-thermal pressure, nor the sum of the two.
+   * The non-thermal pressure is written to a separate field below. */
 
   list[9] = io_make_output_field_convert_part(
       "ViscosityParameters", FLOAT, 1, UNIT_CONV_NO_UNITS, 0.f, parts, xparts,
@@ -275,6 +293,15 @@ INLINE static void hydro_write_particles(const struct part *parts,
       "Softenings", FLOAT, 1, UNIT_CONV_LENGTH, 1.f, parts, xparts,
       convert_part_softening,
       "Co-moving gravitational Plummer-equivalent softenings of the particles");
+
+  list[16] = io_make_output_field(
+      "InternalNonThermalEnergies", FLOAT, 1, UNIT_CONV_ENERGY_PER_UNIT_MASS,
+      -3.f * hydro_gamma_minus_one_rel, parts, u_non_thermal,
+      "Co-moving non-thermal energies per unit mass of the particles");
+  
+  list[17] = io_make_output_field_convert_part(
+      "NonThermalPressures", FLOAT, 1, UNIT_CONV_PRESSURE, -3.f * hydro_gamma_rel, parts,
+      xparts, convert_P_non_thermal, "Co-moving non-thermal pressures of the particles");
 }
 
 /**

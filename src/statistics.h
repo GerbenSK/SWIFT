@@ -41,8 +41,11 @@ struct statistics {
   /*! Kinetic energy (internal units)*/
   double E_kin;
 
-  /*! Internal energy (internal units)*/
+  /*! Internal thermal energy (internal units)*/
   double E_int;
+
+  /*! Internal non-thermal energy (internal units)*/
+  double E_int_non_thermal;
 
   /*! Self potential energy (internal units)*/
   double E_pot_self;
@@ -55,6 +58,9 @@ struct statistics {
 
   /*! Entropy (internal units) */
   double entropy;
+
+  /*! Non-thermal entropy (internal units) */
+  double entropy_non_thermal;
 
   /*! Total mass (internal units)*/
   double total_mass;

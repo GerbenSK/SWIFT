@@ -180,6 +180,7 @@ void hydro_props_init(struct hydro_props *p,
     mean_molecular_weight = 4. / (1. + 3. * p->hydrogen_mass_fraction);
 
   p->initial_internal_energy = u_init / mean_molecular_weight;
+  p->initial_non_thermal_internal_energy = 0.f;
 
   /* Compute the minimal energy (Note the temp. read is in internal units) */
   /* u_min = k_B T_min / (mu m_p (gamma - 1)) */
@@ -194,6 +195,7 @@ void hydro_props_init(struct hydro_props *p,
     mean_molecular_weight = 4. / (1. + 3. * p->hydrogen_mass_fraction);
 
   p->minimal_internal_energy = u_min / mean_molecular_weight;
+  p->minimal_non_thermal_internal_energy = 0.f;
 
   /* ------ Particle splitting parameters ---------- */
 

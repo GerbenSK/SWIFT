@@ -761,6 +761,7 @@ void cooling_cool_part(const struct phys_const *phys_const,
 
   /* Get internal energy at the last kick step */
   const float u_start = hydro_get_physical_internal_energy(p, xp, cosmo);
+  const float u_start_non_thermal = hydro_get_physical_non_thermal_internal_energy(p, xp, cosmo);
 
   /* Get the change in internal energy due to hydro forces */
   const float hydro_du_dt = hydro_get_physical_internal_energy_dt(p, cosmo);
@@ -886,7 +887,11 @@ void cooling_cool_part(const struct phys_const *phys_const,
     /* Update the particle's u and du/dt */
     hydro_set_physical_internal_energy(p, xp, cosmo, u_final);
     hydro_set_drifted_physical_internal_energy(p, cosmo, pressure_floor,
-                                               u_final);
+                                               u_final, u_start_non_thermal); 
+    /* NOTE (Gerben): Add non-thermal energy to the pressure calculation, 
+     * but we don't want to change the non-thermal energy itself, 
+     * as the non-thermal energy is not affected by the reionization heating. 
+     * Beware to give physical non_thermal energy to the function! */  
     hydro_set_physical_internal_energy_dt(p, cosmo, 0.);
 
   } else {
@@ -1436,11 +1441,14 @@ void cooling_Hydrogen_reionization(
 
     if (star_formation_get_SFR(p, xp) == 0.f) {
       const float old_u = hydro_get_physical_internal_energy(p, xp, cosmo);
+      const float old_u_non_thermal = hydro_get_physical_non_thermal_internal_energy(p, xp, cosmo);
       const float new_u = old_u + extra_heat;
 
       hydro_set_physical_internal_energy(p, xp, cosmo, new_u);
       hydro_set_drifted_physical_internal_energy(p, cosmo, pressure_floor,
-                                                 new_u);
+                                                 new_u, old_u_non_thermal); 
+    /* NOTE (Gerben):We don't want to change the non-thermal energy itself,
+     * as it is not affected by the reionization heating. */
     }
   }
 }

@@ -191,6 +191,9 @@ struct black_holes_props {
   /*! Number of gas neighbours to heat in a feedback event */
   float num_ngbs_to_heat;
 
+  /* Fraction of AGN feedback energy that goes into non-thermal energy */
+  float non_thermal_fraction;
+
   /* ---- Properties of the repositioning model --- */
 
   /*! Maximal mass of BH to reposition */
@@ -666,6 +669,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->num_ngbs_to_heat =
       parser_get_param_float(params, "SPINJETAGN:AGN_num_ngb_to_heat");
+
+  /* Fraction of AGN feedback energy that goes into non-thermal energy */
+  bp->non_thermal_fraction =
+      parser_get_param_float(params, "SPINJETAGN:AGN_frac_energy_to_non_thermal");
 
   /* Reposition parameters --------------------------------- */
 

@@ -110,6 +110,20 @@ gas_entropy_from_internal_energy(const float density, const float u) {
 }
 
 /**
+ * @brief Returns the entropy given density and non-thermal internal energy
+ *
+ * Computes \f$A = \frac{(\gamma - 1)u_\mathrm{non-thermal}}{\rho^{\gamma-1}}\f$.
+ *
+ * @param density The density \f$\rho\f$
+ * @param u_non_thermal The non-thermal internal energy \f$u\f$
+ */
+__attribute__((always_inline, const)) INLINE static float
+gas_entropy_from_non_thermal_internal_energy(const float density, const float u_non_thermal) {
+
+  return hydro_gamma_minus_one_rel * u_non_thermal * pow_minus_gamma_minus_one_rel(density);
+}
+
+/**
  * @brief Returns the pressure given density and internal energy
  *
  * Computes \f$P = (\gamma - 1)u\rho\f$.
@@ -121,6 +135,20 @@ __attribute__((always_inline, const)) INLINE static float
 gas_pressure_from_internal_energy(const float density, const float u) {
 
   return hydro_gamma_minus_one * u * density;
+}
+
+/**
+ * @brief Returns the non-thermal pressure given density and non-thermal internal energy
+ *
+ * Computes \f$P = (\gamma_\mathrmrm{rel} - 1)u_\mathrm{non_thermal}\rho\f$.
+ *
+ * @param density The density \f$\rho\f$
+ * @param u_non_thermal The non-thermal internal energy \f$u\f$
+ */
+__attribute__((always_inline, const)) INLINE static float
+gas_non_thermal_pressure_from_internal_energy(const float density, const float u_non_thermal) {
+
+  return hydro_gamma_minus_one_rel * u_non_thermal * density;
 }
 
 /**
@@ -167,6 +195,20 @@ gas_soundspeed_from_pressure(const float density, const float P) {
 }
 
 /**
+ * @brief Returns the sound speed given density and pressure
+ *
+ * Computes \f$c = \sqrt{\frac{\gamma P_non_thermal}{\rho} }\f$.
+ *
+ * @param density The density \f$\rho\f$
+ * @param P_non_thermal The pressure \f$P_non_thermal\f$
+ */
+__attribute__((always_inline, const)) INLINE static float
+gas_soundspeed_from_pressure_non_thermal(const float density, const float P_non_thermal) {
+
+  return sqrtf(hydro_gamma_rel * P_non_thermal / density);
+}
+
+/**
  * @brief Initialize the eos parameters
  *
  * Nothing to do here since this EoS is parameter-free.
@@ -190,6 +232,8 @@ INLINE static void eos_print(const struct eos_parameters *e) {
   message("Equation of state: Ideal gas.");
 
   message("Adiabatic index gamma: %f.", hydro_gamma);
+
+  message("Adiabatic index gamma non-thermal: %f.", hydro_gamma_rel);
 }
 
 #if defined(HAVE_HDF5)
@@ -201,6 +245,8 @@ INLINE static void eos_print(const struct eos_parameters *e) {
  */
 INLINE static void eos_print_snapshot(hid_t h_grpsph,
                                       const struct eos_parameters *e) {
+
+  io_write_attribute_f(h_grpsph, "Adiabatic index non-thermal", hydro_gamma_rel);
 
   io_write_attribute_f(h_grpsph, "Adiabatic index", hydro_gamma);
 
